@@ -22,8 +22,8 @@ import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_PROVIDER_
 import static android.provider.Settings.Global.PRIVATE_DNS_DEFAULT_MODE;
 import static android.provider.Settings.Global.PRIVATE_DNS_MODE;
 import static android.provider.Settings.Global.PRIVATE_DNS_SPECIFIER;
+import static android.provider.Settings.Secure.VPN_ENFORCE_DNS;
 
-import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.Resources;
 import android.database.ContentObserver;
@@ -32,6 +32,7 @@ import android.net.ConnectivityManager.NetworkCallback;
 import android.net.ConnectivitySettingsManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -63,6 +64,7 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         Settings.Global.getUriFor(PRIVATE_DNS_MODE),
         Settings.Global.getUriFor(PRIVATE_DNS_DEFAULT_MODE),
         Settings.Global.getUriFor(PRIVATE_DNS_SPECIFIER),
+        Settings.Secure.getUriFor(VPN_ENFORCE_DNS),
     };
 
     private final Handler mHandler;
@@ -70,6 +72,7 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
     private final ConnectivityManager mConnectivityManager;
     private LinkProperties mLatestLinkProperties;
     private Preference mPreference;
+    private Preference mVpnDnsPreference;
 
     public PrivateDnsPreferenceController(Context context) {
         super(context, KEY_PRIVATE_DNS_SETTINGS);
@@ -98,6 +101,10 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         super.displayPreference(screen);
 
         mPreference = screen.findPreference(getPreferenceKey());
+        mVpnDnsPreference = screen.findPreference(VPN_ENFORCE_DNS);
+        if (mVpnDnsPreference != null) {
+            mVpnDnsPreference.setVisible(isAvailable());
+        }
     }
 
     @Override
@@ -106,9 +113,8 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
             mContext.getContentResolver().registerContentObserver(uri, false, mSettingsObserver);
         }
         final Network defaultNetwork = mConnectivityManager.getActiveNetwork();
-        if (defaultNetwork != null) {
-            mLatestLinkProperties = mConnectivityManager.getLinkProperties(defaultNetwork);
-        }
+        mLatestLinkProperties = defaultNetwork == null ? null
+                : mConnectivityManager.getLinkProperties(defaultNetwork);
         mConnectivityManager.registerDefaultNetworkCallback(mNetworkCallback, mHandler);
     }
 
@@ -121,9 +127,18 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
     @Override
     public CharSequence getSummary() {
         final Resources res = mContext.getResources();
-        final ContentResolver cr = mContext.getContentResolver();
         final int mode = ConnectivitySettingsManager.getPrivateDnsMode(mContext);
         final LinkProperties lp = mLatestLinkProperties;
+        // A VPN using its own DNS has no validated Private DNS servers by design.
+        if (mode != PRIVATE_DNS_MODE_OFF && lp != null && !lp.isPrivateDnsActive()
+                && Settings.Secure.getInt(mContext.getContentResolver(), VPN_ENFORCE_DNS, 0) == 1) {
+            final NetworkCapabilities caps = mConnectivityManager.getNetworkCapabilities(
+                    mConnectivityManager.getActiveNetwork());
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && !isManagedByAdmin()) {
+                return res.getString(R.string.private_dns_disabled_for_vpn);
+            }
+        }
         final List<InetAddress> dnses = (lp == null) ? null : lp.getValidatedPrivateDnsServers();
         final boolean dnsesResolved = !ArrayUtils.isEmpty(dnses);
         switch (mode) {
@@ -145,7 +160,13 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
     @Override
     public void updateState(Preference preference) {
         super.updateState(preference);
-        preference.setEnabled(!isManagedByAdmin());
+        final boolean isManaged = isManagedByAdmin();
+        preference.setEnabled(!isManaged);
+        if (mVpnDnsPreference != null) {
+            mVpnDnsPreference.setEnabled(!isManaged
+                    && ConnectivitySettingsManager.getPrivateDnsMode(mContext)
+                            != PRIVATE_DNS_MODE_OFF);
+        }
     }
 
     private boolean isManagedByAdmin() {
