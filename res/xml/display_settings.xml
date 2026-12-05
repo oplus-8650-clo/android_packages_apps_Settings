@@ -49,6 +49,13 @@
             android:summary="@string/qqs_brightness_slider_summary"
             settings:controller="co.aospa.settings.display.QqsBrightnessSliderPreferenceController" />
 
+        <SwitchPreferenceCompat
+            android:key="qs_brightness_slider_bottom"
+            android:persistent="false"
+            android:title="@string/qs_brightness_slider_bottom_title"
+            android:summary="@string/qs_brightness_slider_bottom_summary"
+            settings:controller="co.aospa.settings.display.QsBrightnessSliderBottomPreferenceController" />
+
         <com.android.settingslib.PrimarySwitchPreference
             android:fragment="com.android.settings.display.HdrBrightnessSettings"
             android:key="hdr_preference"
