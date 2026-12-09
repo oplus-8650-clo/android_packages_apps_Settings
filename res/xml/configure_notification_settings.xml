@@ -59,6 +59,14 @@
             android:order="4"
             android:title="@string/notification_bundle_title"
             settings:controller="com.android.settings.notification.BundlePreferenceController" />
+
+        <Preference
+            android:fragment="co.aospa.settings.display.DynamicIslandSettings"
+            android:key="dynamic_island_settings"
+            android:order="5"
+            android:summary="@string/dynamic_island_summary"
+            android:title="@string/dynamic_island_title"
+            settings:highlightableMenuKey="@string/menu_key_notifications" />
     </PreferenceCategory>
 
     <PreferenceCategory
