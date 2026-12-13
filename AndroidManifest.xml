@@ -6338,7 +6338,13 @@ SPDX-License-Identifier: BSD-3-Clause-Clear -->
             </intent-filter>
         </service>
 
-        <!-- This is the longest AndroidManifest.xml ever. -->
+        <activity
+            android:name="co.aospa.settings.display.DisplayCutoutForceFullscreenActivity"
+            android:label="@string/display_cutout_force_fullscreen_title"
+            android:theme="@style/Theme.SubSettingsBase"
+            android:exported="false"
+            android:parentActivityName="com.android.settings.Settings" />
 
+        <!-- This is the longest AndroidManifest.xml ever. -->
     </application>
 </manifest>

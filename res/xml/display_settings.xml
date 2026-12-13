@@ -201,6 +201,16 @@
             settings:keywords="@string/keywords_screen_resolution"
             settings:controller="com.android.settings.display.ScreenResolutionController"/>
 
+        <Preference
+            android:key="display_cutout_force_fullscreen_settings"
+            android:title="@string/display_cutout_force_fullscreen_title"
+            android:summary="@string/display_cutout_force_fullscreen_summary"
+            settings:controller="co.aospa.settings.display.DisplayCutoutForceFullscreenPreferenceController">
+            <intent
+                android:targetPackage="com.android.settings"
+                android:targetClass="co.aospa.settings.display.DisplayCutoutForceFullscreenActivity" />
+        </Preference>
+
         <co.aospa.settings.display.DcDimmingPreference
             android:key="dc_dimming"
             android:title="@string/dc_dimming_title"
