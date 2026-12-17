@@ -20,6 +20,7 @@ import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_OFF;
 import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_OPPORTUNISTIC;
 import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
 import static android.provider.Settings.Global.PRIVATE_DNS_DEFAULT_MODE;
+import static android.provider.Settings.Global.PRIVATE_DNS_DISABLE_ON_WIFI;
 import static android.provider.Settings.Global.PRIVATE_DNS_MODE;
 import static android.provider.Settings.Global.PRIVATE_DNS_SPECIFIER;
 import static android.provider.Settings.Secure.VPN_ENFORCE_DNS;
@@ -64,6 +65,7 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         Settings.Global.getUriFor(PRIVATE_DNS_MODE),
         Settings.Global.getUriFor(PRIVATE_DNS_DEFAULT_MODE),
         Settings.Global.getUriFor(PRIVATE_DNS_SPECIFIER),
+        Settings.Global.getUriFor(PRIVATE_DNS_DISABLE_ON_WIFI),
         Settings.Secure.getUriFor(VPN_ENFORCE_DNS),
     };
 
@@ -71,8 +73,10 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
     private final ContentObserver mSettingsObserver;
     private final ConnectivityManager mConnectivityManager;
     private LinkProperties mLatestLinkProperties;
+    private NetworkCapabilities mLatestCapabilities;
     private Preference mPreference;
     private Preference mVpnDnsPreference;
+    private Preference mWifiDnsPreference;
 
     public PrivateDnsPreferenceController(Context context) {
         super(context, KEY_PRIVATE_DNS_SETTINGS);
@@ -102,6 +106,10 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
 
         mPreference = screen.findPreference(getPreferenceKey());
         mVpnDnsPreference = screen.findPreference(VPN_ENFORCE_DNS);
+        mWifiDnsPreference = screen.findPreference(PRIVATE_DNS_DISABLE_ON_WIFI);
+        if (mWifiDnsPreference != null) {
+            mWifiDnsPreference.setVisible(isAvailable());
+        }
         if (mVpnDnsPreference != null) {
             mVpnDnsPreference.setVisible(isAvailable());
         }
@@ -113,6 +121,7 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
             mContext.getContentResolver().registerContentObserver(uri, false, mSettingsObserver);
         }
         final Network defaultNetwork = mConnectivityManager.getActiveNetwork();
+        mLatestCapabilities = mConnectivityManager.getNetworkCapabilities(defaultNetwork);
         mLatestLinkProperties = defaultNetwork == null ? null
                 : mConnectivityManager.getLinkProperties(defaultNetwork);
         mConnectivityManager.registerDefaultNetworkCallback(mNetworkCallback, mHandler);
@@ -129,14 +138,10 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         final Resources res = mContext.getResources();
         final int mode = ConnectivitySettingsManager.getPrivateDnsMode(mContext);
         final LinkProperties lp = mLatestLinkProperties;
-        // A VPN using its own DNS has no validated Private DNS servers by design.
-        if (mode != PRIVATE_DNS_MODE_OFF && lp != null && !lp.isPrivateDnsActive()
-                && Settings.Secure.getInt(mContext.getContentResolver(), VPN_ENFORCE_DNS, 0) == 1) {
-            final NetworkCapabilities caps = mConnectivityManager.getNetworkCapabilities(
-                    mConnectivityManager.getActiveNetwork());
-            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                    && !isManagedByAdmin()) {
-                return res.getString(R.string.private_dns_disabled_for_vpn);
+        if (mode != PRIVATE_DNS_MODE_OFF && lp != null && !lp.isPrivateDnsActive()) {
+            final int summary = getOverrideSummary(mLatestCapabilities);
+            if (summary != 0 && !isManagedByAdmin()) {
+                return res.getString(summary);
             }
         }
         final List<InetAddress> dnses = (lp == null) ? null : lp.getValidatedPrivateDnsServers();
@@ -157,15 +162,34 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         return "";
     }
 
+    private int getOverrideSummary(NetworkCapabilities caps) {
+        if (caps == null) return 0;
+        // A VPN may also advertise Wi-Fi as its underlying transport.
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            return Settings.Secure.getInt(mContext.getContentResolver(), VPN_ENFORCE_DNS, 0) == 1
+                    ? R.string.private_dns_disabled_for_vpn : 0;
+        }
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && Settings.Global.getInt(mContext.getContentResolver(),
+                        PRIVATE_DNS_DISABLE_ON_WIFI, 0) == 1) {
+            return R.string.private_dns_disabled_for_wifi;
+        }
+        return 0;
+    }
+
     @Override
     public void updateState(Preference preference) {
         super.updateState(preference);
         final boolean isManaged = isManagedByAdmin();
         preference.setEnabled(!isManaged);
+        if (mVpnDnsPreference == null && mWifiDnsPreference == null) return;
+        final boolean enabled = !isManaged
+                && ConnectivitySettingsManager.getPrivateDnsMode(mContext) != PRIVATE_DNS_MODE_OFF;
         if (mVpnDnsPreference != null) {
-            mVpnDnsPreference.setEnabled(!isManaged
-                    && ConnectivitySettingsManager.getPrivateDnsMode(mContext)
-                            != PRIVATE_DNS_MODE_OFF);
+            mVpnDnsPreference.setEnabled(enabled);
+        }
+        if (mWifiDnsPreference != null) {
+            mWifiDnsPreference.setEnabled(enabled);
         }
     }
 
@@ -190,6 +214,14 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
 
     private final NetworkCallback mNetworkCallback = new NetworkCallback() {
         @Override
+        public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            mLatestCapabilities = caps;
+            if (mPreference != null) {
+                updateState(mPreference);
+            }
+        }
+
+        @Override
         public void onLinkPropertiesChanged(Network network, LinkProperties lp) {
             mLatestLinkProperties = lp;
             if (mPreference != null) {
@@ -198,6 +230,7 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
         }
         @Override
         public void onLost(Network network) {
+            mLatestCapabilities = null;
             mLatestLinkProperties = null;
             if (mPreference != null) {
                 updateState(mPreference);
